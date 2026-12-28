@@ -60,7 +60,7 @@ input[type=color]{cursor:pointer;padding:1px;width:34px;height:32px;border:1px s
 .tint-row input[type=color]::-webkit-color-swatch{border:1px solid #0001;border-radius:6px}
 .tint-row input[type=range]{height:36px;accent-color:var(--accent)}
 .tint-row input:disabled{opacity:.45;cursor:default}
-.edge-row{display:grid;grid-template-columns:auto minmax(0,1fr) 45px;align-items:center;gap:12px;margin-top:1px;font-size:14px;font-weight:600}
+.edge-row{display:grid;grid-template-columns:auto minmax(0,1fr) 52px;align-items:center;gap:0 12px;margin-top:1px;font-size:14px;font-weight:600}
 .edge-row output{font-size:14px;color:var(--accent)}
 .note{margin:6px 0 17px;line-height:1.4}
 .save{display:flex;align-items:center;gap:10px;justify-content:center;padding:15px 14px;border-radius:13px;background:var(--btn);font-size:16px;font-weight:600;color:#fff;width:100%;text-decoration:none}
@@ -83,6 +83,10 @@ main{border:none;border-radius:0;grid-template-columns:1fr;overflow:visible}.sta
 .studio{padding:14px 20px 21px;width:min(100%,540px);margin:auto}.section{margin-top:10px}
 details{padding:0 20px}.choice canvas,.upload{border-radius:12px}.sliders{margin-top:8px}.clock{margin-top:12px;padding-top:12px}
 .tools{margin-top:8px}.colors{gap:14px}.color{width:30px;height:30px}
+}
+@media(max-width:785px) and (min-height:650px){
+.stage{position:sticky;top:0;z-index:1;align-self:start}
+.studio input,.studio button,.studio select{scroll-margin-top:calc(clamp(238px,35svh,370px) + 12px)}
 }
 @media(max-width:375px){.studio{padding:12px}.colors{gap:10px}.tagline{letter-spacing:0}.choice{font-size:11px}.save{font-size:14px}.tools{gap:8px}.styles{gap:7px}.row{gap:4px}.small{font-size:12px}}
 </style>
@@ -131,6 +135,9 @@ details{padding:0 20px}.choice canvas,.upload{border-radius:12px}.sliders{margin
 <label for="softness">Edge softness</label>
 <input type="range" id="softness" min="0" max="100" step="1" value="70" aria-describedby="tintNote">
 <output for="softness" id="softnessVal">70%</output>
+<label for="shadowHeight">Shadow height</label>
+<input type="range" id="shadowHeight" min="72" max="240" step="1" value="120" aria-describedby="tintNote">
+<output for="shadowHeight" id="shadowHeightVal">120 px</output>
 </div>
 <p class="small note" id="tintNote">Lower transparency to see the shading. Wearfit Pro adds the live clock.</p>
 </div>
@@ -140,7 +147,8 @@ details{padding:0 20px}.choice canvas,.upload{border-radius:12px}.sliders{margin
 <details><summary>How to use this with Wearfit Pro</summary>
 <ol><li>Use the built-in art or pick a photo. Your photos stay on this device. Zoom and drag the image inside the round preview to frame it.</li>
 <li>Choose Top, Center or Bottom. Pick a color and set transparency from 0% (solid behind the clock) to 100% (clear). Off hides the preview clock and its shading.</li>
-<li>Increase Edge softness for a gradual fade, or set it to 0% for a sharp edge. Center fades at both edges. The shading stays within the selected third. Dim all adjusts the whole image separately.</li>
+<li>Increase Edge softness for a gradual fade, or set it to 0% for a sharp edge. Center fades at both edges. Dim all adjusts the whole image separately.</li>
+<li>Shadow height starts at 120 px, one third of the dial. If the fade crosses the time, try 160 px. Bottom grows upward, Top grows downward and Center expands equally above and below the clock.</li>
 <li>Save the image to your phone’s gallery. PNG preserves the exact pixels outside the shaded area. JPG is a smaller alternative. Both include the shading, marks and monogram. The preview time and date stay out of the file.</li>
 <li>On your phone, open <b>Wearfit Pro → Devices → Theme market → See more → Customize → Album dial</b>. Pick the image and check the circular crop. If the app won’t accept a PNG, try the JPG.</li>
 <li>Choose the live clock style and position your app offers. If the app asks for payment or a VIP trial, back out to avoid a charge. Otherwise install or sync with your watch connected.</li></ol>
@@ -156,7 +164,7 @@ details{padding:0 20px}.choice canvas,.upload{border-radius:12px}.sliders{margin
 const tau=Math.PI*2;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function options(){
-  return {kind:'peak',zoom:100,dx:0,dy:0,shade:0,marks:'none',label:'',color:'#fff1cd',pos:'bottom',namePos:'top',transparency:100,tint:'#000000',softness:70};
+  return {kind:'peak',zoom:100,dx:0,dy:0,shade:0,marks:'none',label:'',color:'#fff1cd',pos:'bottom',namePos:'top',transparency:100,tint:'#000000',softness:70,shadowHeight:120};
 }
 function crop(s,im){
   const w=im.naturalWidth||im.width,h=im.naturalHeight||im.height,r=3.6*s.zoom/Math.min(w,h);
@@ -264,10 +272,16 @@ function renderDetails(canvas,s){
   }
   g.restore();return canvas;
 }
-// Fade toward the interior boundaries only. Keep the chosen color and peak opacity
-// at the clock, including the physical rim when the clock is at the top or bottom.
+// Measure in export pixels so the preview and exported image share the same edges.
+function shadowBounds(s){
+  const height=clamp(s.shadowHeight,72,240);
+  const start={top:0,center:Math.round((360-height)/2),bottom:360-height}[s.pos];
+  if(start===undefined)return null;
+  return {start,end:start+height};
+}
 function clockTint(g,s,start,end){
-  const fade=clamp(s.softness,0,100)/200;
+  // Keep softness independent of height. Each fade spans at most 60 dial pixels.
+  const fade=Math.min(.5,60/(end-start))*clamp(s.softness,0,100)/100;
   if(fade===0)return s.tint;
   const ink=g.createLinearGradient(0,start,0,end);
   const steps=32;
@@ -281,17 +295,16 @@ function clockTint(g,s,start,end){
   else for(let i=steps;i>=0;i--)stop(1-fade*i/steps,i/steps);
   return ink;
 }
-// Apply the tint at the target resolution, so resizing cannot spread it across thirds.
 function compose(canvas,base,details,s){
   const g=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
   g.save();g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
   g.drawImage(base,0,0,w,h);
-  const zoneIndex={top:0,center:1,bottom:2}[s.pos];
-  if(zoneIndex!==undefined&&s.transparency<100){
-    const start=Math.round(zoneIndex*h/3),end=Math.round((zoneIndex+1)*h/3);
-    g.fillStyle=clockTint(g,s,start,end);g.globalAlpha=(100-s.transparency)/100;
-    g.fillRect(0,start,w,end-start);
-    g.globalAlpha=1;
+  const band=shadowBounds(s);
+  if(band&&s.transparency<100){
+    g.save();g.scale(w/360,h/360);
+    g.fillStyle=clockTint(g,s,band.start,band.end);g.globalAlpha=(100-s.transparency)/100;
+    g.fillRect(0,band.start,360,band.end-band.start);
+    g.restore();
   }
   if(s.marks!=='none'||s.label.trim())g.drawImage(details,0,0,w,h);
   g.restore();
@@ -318,15 +331,19 @@ const source=()=>s.kind==='peak'?defaultArt:s.kind==='user'?photo:null;
 const redrawClock=()=>preview(screenEl,art,s.pos,new Date());
 const setPressed=(query,key,value)=>document.querySelectorAll(query).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset[key]===value)));
 function updateClockBackground(){
-  const off=s.pos==='off',zone={top:'top',center:'middle',bottom:'bottom'}[s.pos];
-  $('transparency').disabled=$('tint').disabled=$('softness').disabled=off;
+  const off=s.pos==='off',zone={top:'Top',center:'Middle',bottom:'Bottom'}[s.pos];
+  const direction={top:'downward',center:'in both directions',bottom:'upward'}[s.pos];
+  $('transparency').disabled=$('tint').disabled=$('softness').disabled=$('shadowHeight').disabled=off;
   $('transparencyVal').textContent=off?'Off':s.transparency+'%';
   $('softnessVal').textContent=off?'Off':s.softness+'%';
+  $('shadowHeightVal').textContent=off?'Off':s.shadowHeight+' px';
+  $('shadowHeight').setAttribute('aria-valuetext',s.shadowHeight+' pixels out of 360');
   $('softness').setAttribute('aria-valuetext',s.softness?s.softness+'% soft':'Sharp edge');
   $('transparency').setAttribute('aria-valuetext',s.transparency+'% transparent');
-  $('zone').textContent=off?'No shading':zone[0].toUpperCase()+zone.slice(1)+' third';
+  $('zone').textContent=off?'No shading':zone+(s.shadowHeight===120?' third':' '+Math.round(s.shadowHeight/3.6)+'%');
   $('tintNote').textContent=off?'Choose a clock position to use background shading.':
-    (s.transparency===100?'Lower transparency to see the shading.':'Shading stays inside the '+zone+' third.')+' Wearfit Pro adds the live clock.';
+    s.transparency===100?'Lower transparency to see the shading. Wearfit Pro adds the live clock.':
+    'Increase height to extend the shadow '+direction+' without moving the clock.';
   compose(art,base,details,s);redrawClock();
 }
 function draw(){
@@ -342,7 +359,7 @@ function draw(){
   renderBase(base,s,pic);renderDetails(details,s);updateClockBackground();
 }
 function sync(){
-  for(const k of ['zoom','shade','label','marks','namePos','transparency','tint','softness'])$(k).value=s[k];
+  for(const k of ['zoom','shade','label','marks','namePos','transparency','tint','softness','shadowHeight'])$(k).value=s[k];
   $('custom').value=s.color;
   setPressed('.choice','id',s.kind);setPressed('[data-p]','p',s.pos);setPressed('.color','c',s.color);
   draw()
@@ -361,6 +378,7 @@ for(const b of document.querySelectorAll('[data-p]')){
 }
 $('transparency').oninput=e=>{s.transparency=clamp(Number(e.target.value),0,100);updateClockBackground()};
 $('softness').oninput=e=>{s.softness=clamp(Number(e.target.value),0,100);updateClockBackground()};
+$('shadowHeight').oninput=e=>{s.shadowHeight=clamp(Number(e.target.value),72,240);updateClockBackground()};
 $('tint').oninput=e=>{s.tint=e.target.value;updateClockBackground()};
 for(const b of document.querySelectorAll('.color')){
   b.onclick=()=>{s.color=b.dataset.c;$('custom').value=s.color;setPressed('.color','c',s.color);draw()};
